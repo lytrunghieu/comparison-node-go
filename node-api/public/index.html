@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Node.js vs Node.js + Go — PDF Benchmark</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body>
+  <div class="container">
+    <!-- Top Header & Service Status -->
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">DOCKER BENCHMARK DEMO • CPU-BOUND WORKLOAD</div>
+        <h1>Node.js Only <span class="vs">vs</span> Node.js + Go Worker</h1>
+        <p class="subtitle">
+          Compare heavy PDF processing speed (Zlib Level 9 + repeated SHA-256) and live event loop latency.
+        </p>
+      </div>
+      <div class="status-group">
+        <div class="status-pill" id="nodeStatus">
+          <span class="dot offline"></span>
+          <div>
+            <div class="pill-title">Node.js API</div>
+            <div class="pill-meta" id="nodeMeta">Checking...</div>
+          </div>
+        </div>
+        <div class="status-pill" id="goStatus">
+          <span class="dot offline"></span>
+          <div>
+            <div class="pill-title">Go Worker</div>
+            <div class="pill-meta" id="goMeta">Checking...</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Error Banner -->
+    <section class="callout hidden" id="errorBanner">
+      <div class="callout-icon">⚠️</div>
+      <div class="callout-body">
+        <div class="callout-title" id="calloutTitle">Request Failed</div>
+        <p id="calloutMessage"></p>
+        <div class="callout-hint" id="calloutHint"></div>
+      </div>
+      <button class="callout-close" id="closeCallout" aria-label="Close">×</button>
+    </section>
+
+    <!-- Main Grid: Config + Event Loop Heartbeat -->
+    <section class="grid-2">
+      <!-- Step 1: Select PDF & Config -->
+      <div class="card">
+        <div class="card-header">
+          <h2><span class="step-badge">1</span> Choose PDF Document &amp; Settings</h2>
+          <div class="tabs">
+            <button class="tab active" data-tab="sample">Generate Sample PDF</button>
+            <button class="tab" data-tab="upload">Upload .pdf File</button>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tabSample">
+          <div class="preset-row">
+            <button class="preset-btn" data-pages="40">40 pages<br /><small>Light</small></button>
+            <button class="preset-btn active" data-pages="100">100 pages<br /><small>Standard</small></button>
+            <button class="preset-btn" data-pages="250">250 pages<br /><small>Heavy</small></button>
+            <button class="preset-btn" data-pages="500">500 pages<br /><small>Extreme</small></button>
+          </div>
+          <div class="inline-row">
+            <label for="customPages">Custom page count (5–1000):</label>
+            <input type="number" id="customPages" min="5" max="1000" value="100" />
+            <button class="btn btn-secondary" id="btnGenerate">Generate PDF</button>
+          </div>
+        </div>
+
+        <div class="tab-panel hidden" id="tabUpload">
+          <label class="dropzone" id="dropzone" for="pdfInput">
+            <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden />
+            <div class="drop-icon">📄</div>
+            <div>Drag &amp; drop a <strong>.pdf</strong> file here or click to browse</div>
+            <small>Up to 100 MB • Processed locally in Docker</small>
+          </label>
+        </div>
+
+        <div class="file-summary" id="fileSummary">
+          <div>
+            <strong id="fileName">No PDF selected</strong>
+            <div class="muted" id="fileInfo">Generating 100-page sample PDF...</div>
+          </div>
+          <a id="downloadPdf" class="link-btn hidden" download>Download</a>
+        </div>
+
+        <div class="config-grid">
+          <div class="field">
+            <label for="iterationsSelect">CPU load per page (SHA-256 iterations)</label>
+            <select id="iterationsSelect">
+              <option value="5000">5,000 rounds — Light (test overhead)</option>
+              <option value="15000" selected>15,000 rounds — Standard (default)</option>
+              <option value="40000">40,000 rounds — Heavy</option>
+              <option value="80000">80,000 rounds — Extreme</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="workersSelect">Go Workers (Goroutines)</label>
+            <select id="workersSelect">
+              <option value="0" selected>Auto (all CPU cores)</option>
+              <option value="1">1 worker (single-threaded baseline)</option>
+              <option value="2">2 workers</option>
+              <option value="4">4 workers</option>
+              <option value="8">8 workers</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="card-header compact">
+          <h2><span class="step-badge">2</span> Run Benchmark</h2>
+          <span class="muted" id="runState">Ready</span>
+        </div>
+        <div class="action-row">
+          <button class="btn btn-node" id="btnRunNode">
+            <span>🟡</span> Without Go<br /><small>Node.js Only (Blocking)</small>
+          </button>
+          <button class="btn btn-go" id="btnRunGo">
+            <span>🔵</span> With Go<br /><small>Node.js + Go Worker</small>
+          </button>
+          <button class="btn btn-race" id="btnRunRace">
+            <span>⚔️</span> Race Both<br /><small>Compare &amp; Verify Hash</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Event Loop Heartbeat -->
+      <div class="card">
+        <div class="card-header">
+          <h2>❤️ Live Event Loop Monitor</h2>
+          <button class="btn btn-ghost" id="btnManualPing">Send Test Ping</button>
+        </div>
+        <p class="muted small">
+          Polls <code>GET /api/ping</code> every 150ms. <strong>RED bars (&gt;150ms)</strong> mean the
+          entire Node.js server is <strong>blocked</strong> from handling incoming requests.
+        </p>
+
+        <div class="canvas-wrap">
+          <canvas id="lagCanvas" width="560" height="190"></canvas>
+        </div>
+
+        <div class="heartbeat-stats">
+          <div class="mini-stat">
+            <div class="label">Current ping</div>
+            <div class="value" id="currentPing">— ms</div>
+          </div>
+          <div class="mini-stat">
+            <div class="label">Peak lag recorded</div>
+            <div class="value" id="peakPing">— ms</div>
+          </div>
+          <div class="mini-stat">
+            <div class="label">Last manual ping</div>
+            <div class="value" id="manualPingResult">Not tested</div>
+          </div>
+        </div>
+
+        <div class="legend">
+          <span><i class="swatch green"></i> Smooth (&lt; 30ms)</span>
+          <span><i class="swatch yellow"></i> Elevated (30–150ms)</span>
+          <span><i class="swatch red"></i> BLOCKED (&gt; 150ms)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Speedup Hero Banner -->
+    <section class="hero hidden" id="heroBanner">
+      <div class="hero-metrics">
+        <div class="hero-item">
+          <div class="hero-label">Processing Speedup</div>
+          <div class="hero-value accent-blue" id="heroSpeedup">—</div>
+        </div>
+        <div class="hero-item">
+          <div class="hero-label">Event Loop Responsiveness</div>
+          <div class="hero-value accent-green" id="heroSmooth">—</div>
+        </div>
+        <div class="hero-item">
+          <div class="hero-label">Output Verification (SHA-256)</div>
+          <div class="hero-badge" id="hashVerifyBadge">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Side-by-side Results -->
+    <section class="grid-2">
+      <div class="card result-card node-border">
+        <div class="card-header">
+          <h3>🟡 Without Go (Node.js Only)</h3>
+          <span class="tag tag-node" id="nodeWorkersTag">1 thread</span>
+        </div>
+        <div class="metric-grid">
+          <div class="metric">
+            <span>Total Duration</span>
+            <strong id="nodeDuration">—</strong>
+          </div>
+          <div class="metric">
+            <span>Throughput (pages/sec)</span>
+            <strong id="nodeThroughput">—</strong>
+          </div>
+          <div class="metric">
+            <span>Max Event Loop Lag</span>
+            <strong id="nodeLagMax">—</strong>
+          </div>
+          <div class="metric">
+            <span>Compression Ratio</span>
+            <strong id="nodeCompression">—</strong>
+          </div>
+        </div>
+        <div class="hash-box">
+          <span>Document Hash:</span>
+          <code id="nodeHash">Not run yet</code>
+        </div>
+      </div>
+
+      <div class="card result-card go-border">
+        <div class="card-header">
+          <h3>🔵 With Go (Node.js + Go Worker)</h3>
+          <span class="tag tag-go" id="goWorkersTag">Auto workers</span>
+        </div>
+        <div class="metric-grid">
+          <div class="metric">
+            <span>Total Duration</span>
+            <strong id="goDuration">—</strong>
+          </div>
+          <div class="metric">
+            <span>Throughput (pages/sec)</span>
+            <strong id="goThroughput">—</strong>
+          </div>
+          <div class="metric">
+            <span>Max Event Loop Lag</span>
+            <strong id="goLagMax">—</strong>
+          </div>
+          <div class="metric">
+            <span>Go Compute / Network OH</span>
+            <strong id="goBreakdown">—</strong>
+          </div>
+        </div>
+        <div class="hash-box">
+          <span>Document Hash:</span>
+          <code id="goHash">Not run yet</code>
+        </div>
+      </div>
+    </section>
+
+    <!-- Horizontal Comparison Charts -->
+    <section class="grid-2">
+      <div class="card">
+        <h3>📊 Total Processing Time (ms) — Lower is Faster</h3>
+        <div class="bar-group">
+          <div class="bar-row">
+            <div class="bar-label">Node.js Only</div>
+            <div class="bar-track">
+              <div class="bar-fill node-fill" id="barNodeTime" style="width: 0%"></div>
+            </div>
+            <div class="bar-value" id="barNodeTimeVal">—</div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-label">Node.js + Go</div>
+            <div class="bar-track">
+              <div class="bar-fill go-fill" id="barGoTime" style="width: 0%"></div>
+            </div>
+            <div class="bar-value" id="barGoTimeVal">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>🛡️ Max Event Loop Lag (ms) — Lower is Smoother</h3>
+        <div class="bar-group">
+          <div class="bar-row">
+            <div class="bar-label">Node.js Only</div>
+            <div class="bar-track">
+              <div class="bar-fill lag-fill" id="barNodeLag" style="width: 0%"></div>
+            </div>
+            <div class="bar-value" id="barNodeLagVal">—</div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-label">Node.js + Go</div>
+            <div class="bar-track">
+              <div class="bar-fill smooth-fill" id="barGoLag" style="width: 0%"></div>
+            </div>
+            <div class="bar-value" id="barGoLagVal">—</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Benchmark History Table -->
+    <section class="card">
+      <div class="card-header">
+        <h3>📜 Benchmark History</h3>
+        <button class="btn btn-ghost" id="btnClearHistory">Clear History</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Mode</th>
+              <th>Pages / Size</th>
+              <th>Iterations</th>
+              <th>Workers</th>
+              <th>Total (ms)</th>
+              <th>Go / OH (ms)</th>
+              <th>Max Lag (ms)</th>
+              <th>Pages/sec</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr>
+              <td colspan="9" class="empty-row">No runs yet. Click a benchmark button in step 2!</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+
+</html>
